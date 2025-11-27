@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SQL Insert Batch Optimizer</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/codemirror.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/theme/dracula.min.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/codemirror.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/mode/sql/sql.min.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: Arial, sans-serif; }
+    body { margin: 0; padding: 10px; background: #1e1e1e; color: #d4d4d4; }
+    h1 { text-align: center; margin-bottom: 20px; color: #ffffff; }
+    h3 { color: #ffffff; margin-top: 0; }
+    .container { display: flex; flex-direction: column; gap: 20px; max-width: 100%; margin: auto; }
+    .CodeMirror {
+      height: auto;
+      min-height: 300px;
+      max-height: 500px;
+      border: 1px solid #3c3c3c;
+      border-radius: 8px;
+      font-size: 14px;
+      font-family: "Fira Code", "Consolas", "Courier New", monospace;
+    }
+    .CodeMirror-focused {
+      border-color: #007acc;
+      box-shadow: 0 0 0 2px rgba(0, 122, 204, 0.2);
+    }
+    textarea { 
+      width: 100%; 
+      min-height: 200px; 
+      padding: 15px; 
+      border-radius: 8px; 
+      border: 1px solid #3c3c3c; 
+      font-size: 14px; 
+      resize: vertical; 
+      font-family: "Fira Code", "Consolas", "Courier New", monospace;
+      background: #252526;
+      color: #d4d4d4;
+      line-height: 1.6;
+      tab-size: 4;
+    }
+    textarea::placeholder {
+      color: #6a6a6a;
+    }
+    textarea:focus {
+      outline: none;
+      border-color: #007acc;
+      box-shadow: 0 0 0 2px rgba(0, 122, 204, 0.2);
+    }
+    .controls { 
+      display: flex; 
+      flex-wrap: wrap; 
+      gap: 10px; 
+      justify-content: center; 
+      align-items: center;
+    }
+    label {
+      color: #d4d4d4;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    select, input { 
+      padding: 10px; 
+      font-size: 14px; 
+      border-radius: 6px; 
+      border: 1px solid #3c3c3c; 
+      background: #252526;
+      color: #d4d4d4;
+    }
+    input:focus {
+      outline: none;
+      border-color: #007acc;
+    }
+    button { 
+      padding: 12px 20px; 
+      border: none; 
+      background: #007acc; 
+      color: white; 
+      border-radius: 6px; 
+      cursor: pointer; 
+      font-size: 16px; 
+      transition: background 0.2s;
+    }
+    button:hover { 
+      background: #005a9e; 
+    }
+    button:active {
+      background: #004578;
+    }
+    .ad-space {
+      width: 100%;
+      margin: 10px 0;
+      padding: 10px;
+      min-height: 80px;
+      background: #2d2d30;
+      border: 1px solid #3c3c3c;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .ad-space span {
+      color: #6a6a6a;
+      font-size: 14px;
+    }
+    @media (min-width: 768px) { 
+      .split { 
+        display: flex; 
+        gap: 10px; 
+      }
+      .split > div {
+        flex: 1;
+        min-width: 0;
+      }
+    }
+  </style>
+</head>
+<body>
+  <h1>SQL Insert Batch Optimizer</h1>
+  
+  <div class="ad-space">
+    <span>Advertisement Space</span>
+  </div>
+  
+  <div class="container">
+    <div class="split">
+      <div style="flex:1">
+        <h3>Input SQL (Individual INSERTs)</h3>
+        <textarea id="inputSQL" placeholder="Paste your individual INSERT statements here"></textarea>
+      </div>
+      <div style="flex:1">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <h3>Output (Batch SQL)</h3>
+          <button id="copyBtn" onclick="copyToClipboard()" style="padding: 8px 16px; font-size: 14px; background: #28a745; display: none;">
+            📋 Copy
+          </button>
+        </div>
+        <textarea id="outputSQL" placeholder="Batch output will appear here" readonly></textarea>
+      </div>
+    </div>
+    <div class="controls">
+      <label>
+        Batch size:
+        <input id="batchSize" type="number" min="1" value="100" />
+      </label>
+      <button onclick="convertToBatch()">Convert</button>
+    </div>
+  </div>
+  
+  <div class="ad-space">
+    <span>Advertisement Space (Bottom)</span>
+  </div>
+  
+  <script>
+    let inputEditor, outputEditor;
+    
+    // Inicializar editores CodeMirror
+    window.addEventListener('DOMContentLoaded', () => {
+      inputEditor = CodeMirror.fromTextArea(document.getElementById("inputSQL"), {
+        mode: "text/x-sql",
+        theme: "dracula",
+        lineNumbers: true,
+        lineWrapping: true,
+        autofocus: true
+      });
+      
+      outputEditor = CodeMirror.fromTextArea(document.getElementById("outputSQL"), {
+        mode: "text/x-sql",
+        theme: "dracula",
+        lineNumbers: true,
+        lineWrapping: true,
+        readOnly: true
+      });
+    });
+
+    function convertToBatch() {
+      const input = inputEditor.getValue().trim();
+      const batchSize = parseInt(document.getElementById("batchSize").value) || 100;
+      const copyBtn = document.getElementById("copyBtn");
+      
+      if (!input) {
+        outputEditor.setValue("No content to process.");
+        copyBtn.style.display = "none";
+        return;
+      }
+      const lines = input.split(/\n+/).map(l => l.trim()).filter(l => l);
+      const parsed = [];
+      for (const line of lines) {
+        // Buscar todos los INSERTs en la línea (puede haber varios separados por ;)
+        const statements = line.split(';').map(s => s.trim()).filter(s => s);
+        for (const stmt of statements) {
+          // Patrón para INSERT con columnas explícitas
+          let match = stmt.match(/INSERT INTO\s+(\w+)\s*\((.*?)\)\s*VALUES\s*\((.*?)\)/i);
+          if (match) {
+            parsed.push({ table: match[1], columns: match[2], values: match[3] });
+            continue;
+          }
+          // Patrón para INSERT sin columnas explícitas
+          match = stmt.match(/INSERT INTO\s+(\w+)\s+VALUES\s*\((.*?)\)/i);
+          if (match) {
+            parsed.push({ table: match[1], columns: '', values: match[2] });
+          }
+        }
+      }
+      if (parsed.length === 0) {
+        outputEditor.setValue("No valid INSERT statements found.");
+        copyBtn.style.display = "none";
+        return;
+      }
+      const table = parsed[0].table;
+      const columns = parsed[0].columns;
+      const batches = [];
+      for (let i = 0; i < parsed.length; i += batchSize) {
+        const chunk = parsed.slice(i, i + batchSize);
+        const values = chunk.map(p => `(${p.values})`).join(",\n");
+        let sql;
+        if (columns) {
+          sql = `INSERT INTO ${table} (${columns})\nVALUES\n${values};`;
+        } else {
+          sql = `INSERT INTO ${table}\nVALUES\n${values};`;
+        }
+        batches.push(sql);
+      }
+      outputEditor.setValue(batches.join("\n\n"));
+      copyBtn.style.display = "block";
+    }
+
+    function copyToClipboard() {
+      const copyBtn = document.getElementById("copyBtn");
+      const textToCopy = outputEditor.getValue();
+      
+      navigator.clipboard.writeText(textToCopy).then(() => {
+        const originalText = copyBtn.innerHTML;
+        copyBtn.innerHTML = "✅ Copied!";
+        copyBtn.style.background = "#218838";
+        
+        setTimeout(() => {
+          copyBtn.innerHTML = originalText;
+          copyBtn.style.background = "#28a745";
+        }, 2000);
+      }).catch(err => {
+        console.error("Copy error:", err);
+        alert("Could not copy to clipboard");
+      });
+    }
+  </script>
+</body>
+</html>
